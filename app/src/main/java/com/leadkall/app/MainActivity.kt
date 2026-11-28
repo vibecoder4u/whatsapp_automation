@@ -1,10 +1,15 @@
 package com.leadkall.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -76,6 +81,9 @@ private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
     var feedback by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     LaunchedEffect(feedback) {
         feedback?.let {
@@ -226,6 +234,11 @@ private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
             TestMissedCallDialog(
                 onDismiss = { showTestCall = false },
                 onRun = { phone ->
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     viewModel.simulateMissedCall(phone) { error ->
                         feedback = error ?: "Test event processed. Check the lead and follow-up queue."
                     }
