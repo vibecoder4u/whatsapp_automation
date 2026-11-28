@@ -2,34 +2,62 @@
 
 **Every Call. Every Lead. Every Opportunity.**
 
-LeadKall is a local-first Android business lead-management and follow-up app for small businesses.
+LeadKall is a local-first Android lead-management and follow-up app for small businesses.
 
-## Product direction
+## Implemented in v0.2.0
 
-- Capture and organise customer enquiries.
-- Keep a complete activity history for every customer.
-- Track follow-ups, appointments and lead outcomes.
-- Provide a clear dashboard showing the value created by the app.
-- Keep operational data on the business owner's device by default.
-- Add official WhatsApp Business Platform integration and reliable Android call-event detection as separately testable modules.
+- Room database for customers, append-only activity history, follow-up tasks and automation settings.
+- SQLCipher database encryption. A random 256-bit database passphrase is wrapped with AES-GCM using a non-exportable Android Keystore key.
+- Wrapped key material is stored in the app's noBackupFilesDir; Android app backup is disabled.
+- A transactional local engine creates or updates a customer from a missed-call event, prevents duplicate customer profiles by normalized Indian phone number, records activity and schedules at most one pending follow-up per customer.
+- WorkManager schedules follow-up notifications and re-enqueues pending reminders when the app is opened again.
+- Dashboard metrics, customer lists, profile history and activity timeline are read from the same local database.
+- Lead status changes and follow-up completion are stored as new activity events.
+- The dashboard includes an explicitly labelled test-event flow for validating the engine without accessing call logs or contacting a real number.
 
-## Current status
+## Current limitations
 
-The repository is being bootstrapped as a native Android application using Kotlin, Jetpack Compose and Material 3. The first milestone is the app shell and lead-management UI. The current screen uses in-memory sample records; persistent encrypted storage and production data flows are the next implementation milestone. WhatsApp delivery, call detection, backup and subscription services are not represented as working until their integrations are implemented and tested.
+This is the first real local-engine milestone, not yet the complete automatic missed-call product.
+
+- Actual Android missed-call detection is **not connected yet**. The current test action creates a labelled test event only.
+- Official WhatsApp Business Platform integration is **not connected**. LeadKall does not send WhatsApp messages. The profile's WhatsApp action only opens an external chat link for the user.
+- No backend API, API base URL, access token, service credential or server listener is included in this build. The app has no INTERNET permission.
+- Notification permission must be granted on Android 13 or later for reminder notifications to appear. Pending tasks remain visible in the app if notifications are denied.
+- Automation settings currently use a default two-hour missed-call follow-up delay. A business settings screen is still required.
+- Encrypted customer-owned backup, recovery-key flow, activation/subscription service and remote administration are not implemented.
+
+## Security model in this build
+
+- Customer records are stored in the app's private database directory.
+- SQLCipher encrypts the Room database. The random database passphrase is encrypted with AES-GCM and protected by an Android Keystore key; the plaintext passphrase is not written to disk.
+- The wrapped key file is kept out of Android backup. allowBackup is disabled.
+- The manifest does not request internet access and blocks cleartext traffic.
+- Only the launcher activity is exported. No local HTTP server, unauthenticated socket listener or public app API is created.
+- Release builds enable code/resource shrinking and obfuscation.
+- No secrets are embedded in the Android application. Future WhatsApp/API credentials must live on a controlled backend, never in the APK or public repository.
+
+This improves the local data boundary but is not a claim of complete device security. A rooted or compromised device, malware with elevated access, unlocked-device theft, or user-exported screenshots can still expose information. The Keystore-wrapped database key is device-bound; uninstalling the app or losing the device without an encrypted recovery backup can make the database unrecoverable. Do not use production customer data until backup/recovery and device testing are completed.
 
 ## Build
 
-Open this project in the latest stable Android Studio, allow Gradle sync, then run the `app` configuration on an Android device or emulator.
+Open the project in Android Studio and allow Gradle sync, then run the app configuration.
 
 - Minimum SDK: Android 10 (API 29)
 - Target SDK: Android 15 (API 35)
+- Java: 17
+- Room: 2.8.5
+- SQLCipher for Android: 4.20.0
 
-## Security principles
+GitHub Actions builds a debug APK and uploads it as a short-lived artifact.
 
-- Never place WhatsApp access tokens, backend credentials or signing keys in the Android client.
-- Keep customer data private to the app and encrypt persisted data before production release.
-- Use official WhatsApp Business Platform APIs; do not automate the consumer WhatsApp UI.
-- Treat call detection and background execution as OS-constrained capabilities, not guaranteed services.
+## Next engineering milestones
+
+1. Connect a policy-compliant Android call-event source and validate missed-call detection across device manufacturers.
+2. Add a permission and onboarding flow for reliable follow-up notifications.
+3. Implement configurable business hours, follow-up rules, templates and booking workflows.
+4. Connect each customer's WhatsApp Business account through the official WhatsApp Business Platform, with all app secrets kept server-side.
+5. Add encrypted customer-owned backup with a separate recovery-key process and tested restore.
+6. Add automated tests for database migrations, deduplication, rule evaluation and process recovery.
 
 ## Brand
 
