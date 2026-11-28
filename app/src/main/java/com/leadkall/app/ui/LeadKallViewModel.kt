@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LeadKallViewModel(application: Application) : AndroidViewModel(application) {
     private val database = LeadKallDatabaseProvider.get(application)
@@ -62,7 +63,7 @@ class LeadKallViewModel(application: Application) : AndroidViewModel(application
                     onSuccess = { null },
                     onFailure = { it.message ?: "Unable to save this customer." }
                 )
-            onDone(error)
+            withContext(Dispatchers.Main.immediate) { onDone(error) }
         }
     }
 
@@ -77,7 +78,7 @@ class LeadKallViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
-            onDone(outcome.exceptionOrNull()?.message)
+            withContext(Dispatchers.Main.immediate) { onDone(outcome.exceptionOrNull()?.message) }
         }
     }
 
