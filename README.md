@@ -15,7 +15,7 @@ LeadKall is a local-first Android business lead-management and follow-up app for
 
 ## Current status
 
-The repository is being bootstrapped as a native Android application using Kotlin, Jetpack Compose and Material 3. The first milestone is the app shell and core lead-management experience. WhatsApp delivery, call detection, encrypted local storage, backup and subscription services are not represented as working until their integrations are implemented and tested.
+The repository is being bootstrapped as a native Android application using Kotlin, Jetpack Compose and Material 3. The first milestone is the app shell and lead-management UI. The current screen uses in-memory sample records; persistent encrypted storage and production data flows are the next implementation milestone. WhatsApp delivery, call detection, backup and subscription services are not represented as working until their integrations are implemented and tested.
 
 ## Build
 
