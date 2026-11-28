@@ -289,7 +289,7 @@ private fun Dashboard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("New leads", stats.newLeads.toString(), "Created today", Icons.Default.PersonAddAlt1, Brand, Modifier.weight(1f))
-                MetricCard("Missed calls", stats.missedCalls.toString(), "Real Android events", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
+                MetricCard("Missed calls", stats.missedCalls.toString(), "Live call source not connected", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Open follow-ups", stats.pendingFollowUps.toString(), "Still to complete", Icons.Default.Alarm, Color(0xFF7A5BE7), Modifier.weight(1f))
