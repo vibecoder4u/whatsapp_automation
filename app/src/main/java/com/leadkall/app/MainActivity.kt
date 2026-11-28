@@ -89,7 +89,7 @@ private fun LeadKallApp() {
                             Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brand),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.bolt, null, tint = Color.White)
+                            Icon(Icons.Default.Bolt, null, tint = Color.White)
                         }
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
