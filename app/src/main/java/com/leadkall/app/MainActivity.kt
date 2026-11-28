@@ -1,5 +1,7 @@
 package com.leadkall.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,10 +22,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leadkall.app.data.ActivityEventEntity
+import com.leadkall.app.data.CustomerEntity
+import com.leadkall.app.data.DashboardStats
+import com.leadkall.app.data.FollowUpTaskEntity
+import com.leadkall.app.ui.LeadKallViewModel
+import java.text.DateFormat
+import java.util.Date
 
 private val Ink = Color(0xFF17243A)
 private val Muted = Color(0xFF778397)
@@ -32,7 +43,8 @@ private val Canvas = Color(0xFFF5F7FB)
 private val Green = Color(0xFF15966A)
 private val Orange = Color(0xFFE58A32)
 
-data class Lead(
+private data class Lead(
+    val id: String,
     val name: String,
     val phone: String,
     val source: String,
@@ -49,20 +61,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LeadKallApp() {
-    val leads = remember {
-        mutableStateListOf(
-            Lead("Aarav Sharma", "+91 98765 43210", "Missed call", "New", "2 min ago", "AS"),
-            Lead("Priya Verma", "+91 91234 56780", "WhatsApp", "Interested", "18 min ago", "PV"),
-            Lead("Rohan Mehta", "+91 99887 76655", "Website enquiry", "Follow-up", "1 hour ago", "RM"),
-            Lead("Neha Gupta", "+91 90909 12345", "Missed call", "Booked", "Yesterday", "NG"),
-            Lead("Kabir Singh", "+91 98111 22334", "Referral", "New", "Yesterday", "KS")
-        )
-    }
+private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
+    val customerEntities by viewModel.customers.collectAsState()
+    val events by viewModel.events.collectAsState()
+    val pendingTasks by viewModel.pendingTasks.collectAsState()
+    val stats by viewModel.stats.collectAsState()
+    val leads = remember(customerEntities) { customerEntities.map { it.toLead() } }
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddLead by remember { mutableStateOf(false) }
+    var showTestCall by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
-    var selectedLead by remember { mutableStateOf<Lead?>(null) }
+    var selectedLeadId by remember { mutableStateOf<String?>(null) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    LaunchedEffect(feedback) {
+        feedback?.let {
+            snackbarHostState.showSnackbar(it)
+            feedback = null
+        }
+    }
+
+    val selectedLead = leads.firstOrNull { it.id == selectedLeadId }
+    val selectedEvents = events.filter { it.customerId == selectedLeadId }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -76,10 +99,10 @@ private fun LeadKallApp() {
     ) {
         Scaffold(
             containerColor = Canvas,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column(
-                    Modifier.fillMaxWidth().background(Color.White)
-                        .statusBarsPadding()
+                    Modifier.fillMaxWidth().background(Color.White).statusBarsPadding()
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -94,16 +117,15 @@ private fun LeadKallApp() {
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text("LeadKall", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
-                            Text("BUSINESS GROWTH, ON AUTOPILOT", fontSize = 9.sp, letterSpacing = 1.1.sp, color = Muted)
+                            Text(
+                                "EVERY CALL. EVERY LEAD. EVERY OPPORTUNITY.",
+                                fontSize = 8.sp,
+                                letterSpacing = .65.sp,
+                                color = Muted
+                            )
                         }
-                        IconButton(onClick = { selectedTab = 3 }) {
+                        IconButton(onClick = { selectedTab = 3; selectedLeadId = null }) {
                             Icon(Icons.Default.Settings, "Settings", tint = Muted)
-                        }
-                        Box {
-                            IconButton(onClick = { }) {
-                                Icon(Icons.Default.NotificationsNone, "Notifications", tint = Ink)
-                            }
-                            Box(Modifier.padding(top = 8.dp, end = 8.dp).size(8.dp).clip(CircleShape).background(Orange))
                         }
                     }
                     HorizontalDivider(color = Color(0xFFF0F2F6))
@@ -111,16 +133,16 @@ private fun LeadKallApp() {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
-                    val items = listOf(
+                    val navItems = listOf(
                         Triple("Home", Icons.Default.Home, 0),
                         Triple("Leads", Icons.Default.PeopleAlt, 1),
                         Triple("Activity", Icons.Default.Timeline, 2),
                         Triple("Settings", Icons.Default.Tune, 3)
                     )
-                    items.forEach { (label, icon, index) ->
+                    navItems.forEach { (label, icon, index) ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index; selectedLead = null },
+                            onClick = { selectedTab = index; selectedLeadId = null },
                             icon = { Icon(icon, contentDescription = label) },
                             label = { Text(label, fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(
@@ -135,7 +157,7 @@ private fun LeadKallApp() {
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 1) {
+                if (selectedTab == 1 && selectedLead == null) {
                     FloatingActionButton(
                         onClick = { showAddLead = true },
                         containerColor = Brand,
@@ -146,29 +168,68 @@ private fun LeadKallApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when {
-                    selectedLead != null -> LeadDetail(selectedLead!!, onBack = { selectedLead = null })
+                    selectedLead != null -> LeadDetail(
+                        lead = selectedLead,
+                        events = selectedEvents,
+                        onBack = { selectedLeadId = null },
+                        onCall = {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + selectedLead.phone)))
+                        },
+                        onWhatsApp = {
+                            val number = selectedLead.phone.filter(Char::isDigit)
+                            val canonical = if (number.length == 10) "91" + number else number
+                            val url = Uri.parse("https://wa.me/" + canonical)
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                                .onFailure { feedback = "No app is available to open this WhatsApp chat." }
+                        },
+                        onStatusChange = { status -> viewModel.updateStatus(selectedLead.id, status) }
+                    )
                     selectedTab == 0 -> Dashboard(
                         leads = leads,
+                        stats = stats,
+                        tasks = pendingTasks,
+                        customerById = customerEntities.associateBy { it.id },
                         onViewLeads = { selectedTab = 1 },
-                        onSelectLead = { selectedLead = it }
+                        onSelectLead = { selectedLeadId = it.id },
+                        onTestCall = { showTestCall = true },
+                        onCompleteTask = { viewModel.completeFollowUp(it) }
                     )
                     selectedTab == 1 -> LeadsScreen(
                         leads = leads,
                         search = search,
                         onSearch = { search = it },
-                        onSelectLead = { selectedLead = it }
+                        onSelectLead = { selectedLeadId = it.id }
                     )
-                    selectedTab == 2 -> ActivityScreen(leads)
+                    selectedTab == 2 -> ActivityScreen(
+                        events = events,
+                        customerById = customerEntities.associateBy { it.id },
+                        onSelectCustomer = { selectedLeadId = it }
+                    )
                     else -> SettingsScreen()
                 }
             }
         }
+
         if (showAddLead) {
             AddLeadDialog(
                 onDismiss = { showAddLead = false },
                 onAdd = { name, phone ->
-                    leads.add(0, Lead(name, phone, "Added manually", "New", "Just now", initials(name)))
+                    viewModel.addLead(name, phone) { error ->
+                        feedback = error ?: "Customer saved to encrypted local storage."
+                    }
                     showAddLead = false
+                }
+            )
+        }
+
+        if (showTestCall) {
+            TestMissedCallDialog(
+                onDismiss = { showTestCall = false },
+                onRun = { phone ->
+                    viewModel.simulateMissedCall(phone) { error ->
+                        feedback = error ?: "Test event processed. Check the lead and follow-up queue."
+                    }
+                    showTestCall = false
                 }
             )
         }
@@ -176,58 +237,125 @@ private fun LeadKallApp() {
 }
 
 @Composable
-private fun Dashboard(leads: List<Lead>, onViewLeads: () -> Unit, onSelectLead: (Lead) -> Unit) {
+private fun Dashboard(
+    leads: List<Lead>,
+    stats: DashboardStats,
+    tasks: List<FollowUpTaskEntity>,
+    customerById: Map<String, CustomerEntity>,
+    onViewLeads: () -> Unit,
+    onSelectLead: (Lead) -> Unit,
+    onTestCall: () -> Unit,
+    onCompleteTask: (String) -> Unit
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(20.dp))
-        Text("Good morning 👋", color = Muted, fontSize = 14.sp)
-        Text("Here’s your business pulse.", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text("Your business pulse", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Live figures from this device's records.", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("TODAY'S OVERVIEW", fontSize = 11.sp, letterSpacing = 1.sp, color = Muted, fontWeight = FontWeight.SemiBold)
-            }
+            Text(
+                "TODAY'S OVERVIEW",
+                fontSize = 11.sp,
+                letterSpacing = 1.sp,
+                color = Muted,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
             Row(
-                Modifier.clip(RoundedCornerShape(30.dp)).background(Color(0xFFE7F7F0)).padding(horizontal = 10.dp, vertical = 6.dp),
+                Modifier.clip(RoundedCornerShape(30.dp))
+                    .background(Color(0xFFE7F7F0))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Green))
                 Spacer(Modifier.width(6.dp))
-                Text("On track", color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Local engine ready", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("New leads", "12", "+3 today", Icons.Default.PersonAddAlt1, Brand, Modifier.weight(1f))
-                MetricCard("Calls missed", "08", "5 recovered", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
+                MetricCard("New leads", stats.newLeads.toString(), "Created today", Icons.Default.PersonAddAlt1, Brand, Modifier.weight(1f))
+                MetricCard("Missed calls", stats.missedCalls.toString(), "Real Android events", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Replies sent", "10", "2 awaiting reply", Icons.Default.Send, Color(0xFF7A5BE7), Modifier.weight(1f))
-                MetricCard("Bookings", "04", "This week", Icons.Default.CalendarMonth, Green, Modifier.weight(1f))
+                MetricCard("Open follow-ups", stats.pendingFollowUps.toString(), "Still to complete", Icons.Default.Alarm, Color(0xFF7A5BE7), Modifier.weight(1f))
+                MetricCard("Bookings", stats.bookings.toString(), "Marked today", Icons.Default.CalendarMonth, Green, Modifier.weight(1f))
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
+        Card(
+            shape = RoundedCornerShape(17.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(15.dp)) {
+                Text("Test the automation brain", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Run a clearly labelled test event to verify duplicate detection, activity history and follow-up scheduling. This does not read call logs or send messages.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onTestCall, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Run test missed-call workflow")
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Recent leads", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
             TextButton(onClick = onViewLeads) { Text("View all", color = Brand) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            leads.take(3).forEach { LeadRow(it, onClick = { onSelectLead(it) }) }
+        if (leads.isEmpty()) {
+            EmptyCard("No leads yet", "Add a customer or run a test missed-call workflow to see the engine in action.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                leads.take(3).forEach { LeadRow(it) { onSelectLead(it) } }
+            }
         }
-        Spacer(Modifier.height(22.dp))
-        Text("Your next steps", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.height(10.dp))
-        TaskCard("Follow up with Rohan Mehta", "Today · 4:30 PM", "Call back", Orange)
-        Spacer(Modifier.height(9.dp))
-        TaskCard("Confirm Priya’s appointment", "Tomorrow · 10:00 AM", "Appointment", Brand)
         Spacer(Modifier.height(20.dp))
-        Text("LeadKall keeps your customer history and follow-ups organised on this device.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text("Upcoming follow-ups", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.height(10.dp))
+        if (tasks.isEmpty()) {
+            EmptyCard("You're all caught up", "New follow-up reminders will appear here when the engine schedules them.")
+        } else {
+            tasks.take(5).forEach { task ->
+                val customer = customerById[task.customerId]
+                TaskCard(
+                    title = task.title,
+                    subtitle = (customer?.name ?: "Customer") + " · " + formatDateTime(task.dueAt),
+                    tag = "Pending",
+                    tint = Orange,
+                    actionLabel = "Done",
+                    onAction = { onCompleteTask(task.id) }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Customer records, history and automation rules are stored on this device.",
+            color = Muted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
         Spacer(Modifier.height(20.dp))
     }
 }
 
 @Composable
-private fun MetricCard(title: String, value: String, hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, modifier: Modifier = Modifier) {
+private fun MetricCard(
+    title: String,
+    value: String,
+    hint: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
@@ -236,7 +364,11 @@ private fun MetricCard(title: String, value: String, hint: String, icon: android
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .11f)), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
+                        .background(tint.copy(alpha = .11f)),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.weight(1f))
@@ -252,7 +384,15 @@ private fun MetricCard(title: String, value: String, hint: String, icon: android
 }
 
 @Composable
-private fun LeadsScreen(leads: List<Lead>, search: String, onSearch: (String) -> Unit, onSelectLead: (Lead) -> Unit) {
+private fun LeadsScreen(
+    leads: List<Lead>,
+    search: String,
+    onSearch: (String) -> Unit,
+    onSelectLead: (Lead) -> Unit
+) {
+    val filtered = leads.filter {
+        it.name.contains(search, true) || it.phone.contains(search, true)
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(20.dp))
         Text("Your customers", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -264,7 +404,11 @@ private fun LeadsScreen(leads: List<Lead>, search: String, onSearch: (String) ->
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Search name or phone", fontSize = 13.sp) },
             leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-            trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Close, null) } },
+            trailingIcon = {
+                if (search.isNotEmpty()) {
+                    IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Close, null) }
+                }
+            },
             shape = RoundedCornerShape(14.dp),
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
@@ -274,13 +418,20 @@ private fun LeadsScreen(leads: List<Lead>, search: String, onSearch: (String) ->
         )
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${leads.size} customers", color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(filtered.size.toString() + " customers", color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Recently updated", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
-            items(leads.filter { it.name.contains(search, true) || it.phone.contains(search, true) }) { lead ->
-                LeadRow(lead) { onSelectLead(lead) }
+        if (filtered.isEmpty()) {
+            EmptyCard(
+                if (search.isBlank()) "No customers saved" else "No matching customers",
+                if (search.isBlank()) "Tap + to add your first customer." else "Try another name or phone number."
+            )
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                items(filtered, key = { it.id }) { lead ->
+                    LeadRow(lead) { onSelectLead(lead) }
+                }
             }
         }
     }
@@ -318,18 +469,33 @@ private fun LeadRow(lead: Lead, onClick: () -> Unit) {
 @Composable
 private fun StatusPill(status: String) {
     val color = when (status) {
-        "Booked" -> Green
+        "Booked", "Converted" -> Green
         "Interested" -> Brand
         "Follow-up" -> Orange
+        "Lost" -> Color(0xFFB54747)
         else -> Color(0xFF718096)
     }
-    Box(Modifier.clip(RoundedCornerShape(30.dp)).background(color.copy(alpha = .10f)).padding(horizontal = 9.dp, vertical = 5.dp)) {
+    Box(
+        Modifier.clip(RoundedCornerShape(30.dp))
+            .background(color.copy(alpha = .10f))
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+    ) {
         Text(status, color = color, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun LeadDetail(lead: Lead, onBack: () -> Unit) {
+private fun LeadDetail(
+    lead: Lead,
+    events: List<ActivityEventEntity>,
+    onBack: () -> Unit,
+    onCall: () -> Unit,
+    onWhatsApp: () -> Unit,
+    onStatusChange: (String) -> Unit
+) {
+    var statusMenuExpanded by remember { mutableStateOf(false) }
+    val statuses = listOf("New", "Interested", "Follow-up", "Booked", "Converted", "Lost")
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
             Icon(Icons.Default.ArrowBack, null, modifier = Modifier.size(17.dp))
@@ -338,7 +504,10 @@ private fun LeadDetail(lead: Lead, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFFEAF0FF)), contentAlignment = Alignment.Center) {
                     Text(lead.initials, color = Brand, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
@@ -346,51 +515,136 @@ private fun LeadDetail(lead: Lead, onBack: () -> Unit) {
                 Text(lead.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(lead.phone, color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
-                StatusPill(lead.status)
-                Spacer(Modifier.height(16.dp))
+                Box {
+                    TextButton(onClick = { statusMenuExpanded = true }) {
+                        StatusPill(lead.status)
+                        Icon(Icons.Default.ArrowDropDown, null, tint = Muted)
+                    }
+                    DropdownMenu(
+                        expanded = statusMenuExpanded,
+                        onDismissRequest = { statusMenuExpanded = false }
+                    ) {
+                        statuses.forEach { status ->
+                            DropdownMenuItem(
+                                text = { Text(status) },
+                                onClick = {
+                                    statusMenuExpanded = false
+                                    onStatusChange(status)
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(onClick = { }) { Icon(Icons.Default.Call, null); Spacer(Modifier.width(6.dp)); Text("Call") }
-                    FilledTonalButton(onClick = { }) { Icon(Icons.Default.Chat, null); Spacer(Modifier.width(6.dp)); Text("Message") }
+                    FilledTonalButton(onClick = onCall) {
+                        Icon(Icons.Default.Call, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Call")
+                    }
+                    FilledTonalButton(onClick = onWhatsApp) {
+                        Icon(Icons.Default.Chat, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open WhatsApp")
+                    }
                 }
             }
         }
         Spacer(Modifier.height(20.dp))
-        Text("Customer activity", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Customer history", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
-        TaskCard("Lead created · ${lead.source}", lead.time, "Enquiry", Brand)
-        Spacer(Modifier.height(8.dp))
-        TaskCard("Customer profile added", "Contact details saved", "Profile", Green)
-        Spacer(Modifier.height(18.dp))
-        Text("Next step", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Spacer(Modifier.height(8.dp))
-        TaskCard("Plan a follow-up", "Add a reminder to keep the conversation moving.", "Reminder", Orange)
+        if (events.isEmpty()) {
+            EmptyCard("No activity recorded", "Future calls, enquiries and follow-ups will be added here.")
+        } else {
+            events.forEach { event ->
+                TaskCard(
+                    title = event.title,
+                    subtitle = formatDateTime(event.occurredAt) + " · " + event.details,
+                    tag = if (event.source == "TEST") "TEST" else event.source,
+                    tint = if (event.type == "MISSED_CALL") Orange else Brand
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
     }
 }
 
 @Composable
-private fun ActivityScreen(leads: List<Lead>) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Spacer(Modifier.height(18.dp))
-        Text("Activity timeline", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text("A clear history of what happened with each enquiry.", fontSize = 13.sp, color = Muted)
-        Spacer(Modifier.height(18.dp))
-        TaskCard("New missed call received", "Aarav Sharma · 2 min ago", "Call event", Orange)
-        Spacer(Modifier.height(9.dp))
-        TaskCard("Lead added to your list", "Priya Verma · 18 min ago", "New lead", Brand)
-        Spacer(Modifier.height(9.dp))
-        TaskCard("Follow-up scheduled", "Rohan Mehta · Today, 4:30 PM", "Reminder", Green)
-        Spacer(Modifier.height(9.dp))
-        TaskCard("Appointment marked as booked", "Neha Gupta · Yesterday", "Booking", Green)
+private fun ActivityScreen(
+    events: List<ActivityEventEntity>,
+    customerById: Map<String, CustomerEntity>,
+    onSelectCustomer: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(20.dp))
-        Text("Recent customer records", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
-        leads.take(4).forEach { LeadRow(it) { } ; Spacer(Modifier.height(8.dp)) }
+        Text("Activity timeline", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("An append-only history of what happened.", fontSize = 13.sp, color = Muted)
+        Spacer(Modifier.height(16.dp))
+        if (events.isEmpty()) {
+            EmptyCard("No activity yet", "Customer additions, missed calls and follow-up actions will appear here.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(events, key = { it.id }) { event ->
+                    val customer = customerById[event.customerId]
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            if (customer != null) onSelectCustomer(customer.id)
+                        },
+                        shape = RoundedCornerShape(15.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(1.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(36.dp).clip(RoundedCornerShape(11.dp))
+                                    .background(if (event.type == "MISSED_CALL") Orange.copy(alpha = .11f) else Brand.copy(alpha = .10f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (event.type == "MISSED_CALL") Icons.Default.CallMissed else Icons.Default.History,
+                                    null,
+                                    tint = if (event.type == "MISSED_CALL") Orange else Brand,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(event.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(
+                                    (customer?.name ?: "Customer") + " · " + event.details,
+                                    color = Muted,
+                                    fontSize = 10.sp
+                                )
+                                Text(formatDateTime(event.occurredAt), color = Muted, fontSize = 9.sp)
+                            }
+                            Text(
+                                if (event.source == "TEST") "TEST" else event.source,
+                                color = if (event.source == "TEST") Orange else Brand,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun TaskCard(title: String, subtitle: String, tag: String, tint: Color) {
-    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
+private fun TaskCard(
+    title: String,
+    subtitle: String,
+    tag: String,
+    tint: Color,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Card(
+        shape = RoundedCornerShape(15.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(1.dp)
+    ) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = .11f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.CheckCircleOutline, null, tint = tint, modifier = Modifier.size(19.dp))
@@ -399,9 +653,26 @@ private fun TaskCard(title: String, subtitle: String, tag: String, tint: Color) 
             Column(Modifier.weight(1f)) {
                 Text(title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Spacer(Modifier.height(3.dp))
-                Text(subtitle, color = Muted, fontSize = 10.sp)
+                Text(subtitle, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
             }
-            Text(tag, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 7.dp)) {
+                    Text(actionLabel, color = Brand, fontSize = 11.sp)
+                }
+            } else {
+                Text(tag, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyCard(title: String, body: String) {
+    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text(title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(body, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
 }
@@ -417,33 +688,35 @@ private fun SettingsScreen() {
             Column(Modifier.padding(16.dp)) {
                 Text("BUSINESS PROFILE", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                SettingRow(Icons.Default.Storefront, "Business details", "Name, category and contact")
+                SettingRow(Icons.Default.Storefront, "Business details", "Business name and contact")
                 HorizontalDivider(color = Color(0xFFF0F2F6), modifier = Modifier.padding(vertical = 10.dp))
-                SettingRow(Icons.Default.Schedule, "Working hours", "Set availability and holidays")
+                SettingRow(Icons.Default.Schedule, "Working hours", "Configuration screen planned")
                 HorizontalDivider(color = Color(0xFFF0F2F6), modifier = Modifier.padding(vertical = 10.dp))
-                SettingRow(Icons.Default.Message, "Message templates", "Review customer replies")
+                SettingRow(Icons.Default.Message, "Message templates", "Official WhatsApp connection not added")
             }
         }
         Spacer(Modifier.height(12.dp))
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
-                Text("DATA & AUTOMATION", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                Text("DATA & SECURITY", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                SettingRow(Icons.Default.Security, "Privacy & security", "Your customer data stays on this device")
+                SettingRow(Icons.Default.Lock, "Encrypted local database", "SQLCipher + Android Keystore key")
                 HorizontalDivider(color = Color(0xFFF0F2F6), modifier = Modifier.padding(vertical = 10.dp))
-                SettingRow(Icons.Default.CloudUpload, "Backup & restore", "Configure encrypted backup")
+                SettingRow(Icons.Default.CloudOff, "Network access", "No app internet permission in this build")
                 HorizontalDivider(color = Color(0xFFF0F2F6), modifier = Modifier.padding(vertical = 10.dp))
-                SettingRow(Icons.Default.Autorenew, "Automation settings", "Follow-ups and notifications")
+                SettingRow(Icons.Default.Backup, "Backup & restore", "Encrypted customer-owned backup planned")
+                HorizontalDivider(color = Color(0xFFF0F2F6), modifier = Modifier.padding(vertical = 10.dp))
+                SettingRow(Icons.Default.Autorenew, "Automation rules", "Missed-call follow-up is enabled by default")
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("LeadKall · Version 0.1.0", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("LeadKall · Version 0.2.0 · Local-first engine", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(20.dp))
     }
 }
 
 @Composable
-private fun SettingRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String) {
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Brand, modifier = Modifier.size(21.dp))
         Spacer(Modifier.width(12.dp))
@@ -464,20 +737,80 @@ private fun AddLeadDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit
         title = { Text("Add a customer", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Save a new enquiry to your lead list.", color = Muted, fontSize = 12.sp)
+                Text("The customer and activity record will be saved locally.", color = Muted, fontSize = 12.sp)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Customer name") }, singleLine = true)
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone number") }, singleLine = true)
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank() && phone.isNotBlank()) onAdd(name.trim(), phone.trim()) }, enabled = name.isNotBlank() && phone.isNotBlank()) {
-                Text("Save customer")
-            }
+            Button(
+                onClick = { if (name.isNotBlank() && phone.filter(Char::isDigit).length >= 7) onAdd(name.trim(), phone.trim()) },
+                enabled = name.isNotBlank() && phone.filter(Char::isDigit).length >= 7
+            ) { Text("Save customer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         shape = RoundedCornerShape(22.dp)
     )
 }
 
+@Composable
+private fun TestMissedCallDialog(onDismiss: () -> Unit, onRun: (String) -> Unit) {
+    var phone by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Test missed-call workflow", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(
+                    "This creates a TEST event only. It will not inspect your call history or contact the number.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Test phone number") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onRun(phone.trim()) },
+                enabled = phone.filter(Char::isDigit).length >= 7
+            ) { Text("Run test") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        shape = RoundedCornerShape(22.dp)
+    )
+}
+
+private fun CustomerEntity.toLead(): Lead = Lead(
+    id = id,
+    name = name,
+    phone = phone,
+    source = source,
+    status = status,
+    time = relativeTime(updatedAt),
+    initials = initials(name)
+)
+
 private fun initials(name: String): String =
-    name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercase() }.joinToString("").ifBlank { "LD" }
+    name.trim().split(Regex("\\s+")).take(2)
+        .mapNotNull { it.firstOrNull()?.uppercase() }
+        .joinToString("")
+        .ifBlank { "LD" }
+
+private fun relativeTime(timestamp: Long): String {
+    val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+    return when {
+        elapsed < 60_000L -> "Just now"
+        elapsed < 3_600_000L -> (elapsed / 60_000L).toString() + " min ago"
+        elapsed < 86_400_000L -> (elapsed / 3_600_000L).toString() + " hr ago"
+        else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(timestamp))
+    }
+}
+
+private fun formatDateTime(timestamp: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
