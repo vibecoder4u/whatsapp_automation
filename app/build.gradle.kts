@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.leadkall.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.leadkall.app"
