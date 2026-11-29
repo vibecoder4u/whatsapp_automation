@@ -68,13 +68,11 @@ class CallLogSyncWorker(
                     val callDate = cursor.getLong(dateColumn)
 
                     if (number.filter(Char::isDigit).length >= 7) {
-                        runCatching {
-                            val result = LeadKallEngine(database).recordMissedCall(number, EventSource.ANDROID)
-                            result.followUpTaskId?.let { taskId ->
-                                val task = database.followUpTaskDao().findById(taskId)
-                                if (task != null) {
-                                    FollowUpNotificationWorker.schedule(applicationContext, task.id, task.dueAt)
-                                }
+                        val result = LeadKallEngine(database).recordMissedCall(number, EventSource.ANDROID)
+                        result.followUpTaskId?.let { taskId ->
+                            val task = database.followUpTaskDao().findById(taskId)
+                            if (task != null) {
+                                FollowUpNotificationWorker.schedule(applicationContext, task.id, task.dueAt)
                             }
                         }
                     }
