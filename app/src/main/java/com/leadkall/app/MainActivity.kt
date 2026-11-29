@@ -2,6 +2,10 @@ package com.leadkall.app
 
 import android.Manifest
 import android.content.Intent
+import android.database.ContentObserver
+import android.provider.CallLog
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.net.Uri
@@ -38,6 +42,7 @@ import com.leadkall.app.data.CustomerEntity
 import com.leadkall.app.data.DashboardStats
 import com.leadkall.app.data.FollowUpTaskEntity
 import com.leadkall.app.ui.LeadKallViewModel
+import com.leadkall.app.engine.CallLogSyncWorker
 import java.text.DateFormat
 import java.util.Date
 
@@ -59,9 +64,34 @@ private data class Lead(
 )
 
 class MainActivity : ComponentActivity() {
+    private var callLogObserver: ContentObserver? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { LeadKallApp() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+            CallLogSyncWorker.ensureScheduled(this)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    CallLogSyncWorker.enqueueNow(this@MainActivity)
+                }
+            }
+            runCatching {
+                contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+                callLogObserver = observer
+            }
+            CallLogSyncWorker.enqueueNow(this)
+        }
+    }
+
+    override fun onStop() {
+        callLogObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        callLogObserver = null
+        super.onStop()
     }
 }
 
@@ -81,9 +111,26 @@ private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
     var feedback by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var callLogPermissionGranted by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED)
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    val callLogPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        callLogPermissionGranted = granted
+        if (granted) {
+            CallLogSyncWorker.enable(context)
+            feedback = "Missed-call monitoring enabled. New missed calls will create leads and callback reminders."
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            feedback = "Call-log access was not granted. You can still add leads manually and use callback reminders."
+        }
+    }
 
     LaunchedEffect(feedback) {
         feedback?.let {
@@ -213,7 +260,12 @@ private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
                         customerById = customerEntities.associateBy { it.id },
                         onSelectCustomer = { selectedLeadId = it }
                     )
-                    else -> SettingsScreen()
+                    else -> SettingsScreen(
+                        callLogPermissionGranted = callLogPermissionGranted,
+                        onEnableCallDetection = {
+                            callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                        }
+                    )
                 }
             }
         }
@@ -289,7 +341,7 @@ private fun Dashboard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("New leads", stats.newLeads.toString(), "Created today", Icons.Default.PersonAddAlt1, Brand, Modifier.weight(1f))
-                MetricCard("Missed calls", stats.missedCalls.toString(), "Live call source not connected", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
+                MetricCard("Missed calls", stats.missedCalls.toString(), "Captured from Android call log", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Open follow-ups", stats.pendingFollowUps.toString(), "Still to complete", Icons.Default.Alarm, Color(0xFF7A5BE7), Modifier.weight(1f))
@@ -691,7 +743,10 @@ private fun EmptyCard(title: String, body: String) {
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(
+    callLogPermissionGranted: Boolean,
+    onEnableCallDetection: () -> Unit
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Spacer(Modifier.height(18.dp))
         Text("Settings", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -711,6 +766,34 @@ private fun SettingsScreen() {
         Spacer(Modifier.height(12.dp))
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
+                Text("CALL CAPTURE", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (callLogPermissionGranted) "Call-log access is enabled. LeadKall checks for new missed calls while the app is open and with periodic background sync."
+                    else "Enable call-log access to turn real missed calls into leads. Android and Google Play restrict this permission; some devices or Play-distributed builds may not allow it.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                if (callLogPermissionGranted) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, null, tint = Green)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Missed-call monitoring enabled", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    OutlinedButton(onClick = onEnableCallDetection, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.CallMissed, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Enable missed-call detection")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("LeadKall never sends an automatic WhatsApp or SMS message from a missed call. Use the callback reminder, or contact the customer only through a channel where the required consent and messaging rules are satisfied.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
                 Text("DATA & SECURITY", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 SettingRow(Icons.Default.Lock, "Encrypted local database", "SQLCipher + Android Keystore key")
@@ -723,7 +806,7 @@ private fun SettingsScreen() {
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("LeadKall · Version 0.2.0 · Local-first engine", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("LeadKall · Version 0.3.0 · Local-first engine", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(20.dp))
     }
 }
