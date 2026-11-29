@@ -140,7 +140,7 @@ class CallLogSyncWorker(
             val request = OneTimeWorkRequestBuilder<CallLogSyncWorker>().build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 IMMEDIATE_WORK,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request
             )
         }
