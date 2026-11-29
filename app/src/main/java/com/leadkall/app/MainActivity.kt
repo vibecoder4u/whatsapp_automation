@@ -124,6 +124,9 @@ private fun LeadKallApp(viewModel: LeadKallViewModel = viewModel()) {
         if (granted) {
             CallLogSyncWorker.enable(context)
             feedback = "Missed-call monitoring enabled. New missed calls will create leads and callback reminders."
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         } else {
             feedback = "Call-log access was not granted. You can still add leads manually and use callback reminders."
         }
@@ -338,7 +341,7 @@ private fun Dashboard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("New leads", stats.newLeads.toString(), "Created today", Icons.Default.PersonAddAlt1, Brand, Modifier.weight(1f))
-                MetricCard("Missed calls", stats.missedCalls.toString(), "Live call source not connected", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
+                MetricCard("Missed calls", stats.missedCalls.toString(), "Captured from Android call log", Icons.Default.CallMissed, Orange, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Open follow-ups", stats.pendingFollowUps.toString(), "Still to complete", Icons.Default.Alarm, Color(0xFF7A5BE7), Modifier.weight(1f))
