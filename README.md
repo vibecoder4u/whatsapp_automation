@@ -4,7 +4,7 @@
 
 LeadKall is a local-first Android lead-management and follow-up app for small businesses.
 
-## Implemented in v0.2.0
+## Implemented in v0.3.0
 
 - Room database for customers, append-only activity history, follow-up tasks and automation settings.
 - SQLCipher database encryption. A random 256-bit database passphrase is wrapped with AES-GCM using a non-exportable Android Keystore key.
@@ -13,14 +13,18 @@ LeadKall is a local-first Android lead-management and follow-up app for small bu
 - WorkManager schedules follow-up notifications and re-enqueues pending reminders when the app is opened again.
 - Dashboard metrics, customer lists, profile history and activity timeline are read from the same local database.
 - Lead status changes and follow-up completion are stored as new activity events.
-- The dashboard includes an explicitly labelled test-event flow for validating the engine without accessing call logs or contacting a real number.
+- Optional real missed-call capture reads only new Android call-log entries after the user grants call-log permission. It creates encrypted local lead/activity records and callback reminders.
+- A foreground call-log content observer requests a sync when the system call log changes; a 15-minute WorkManager sync provides a background fallback.
+- The test-event flow remains explicitly labelled and does not read call logs or contact a real number.
 
 ## Current limitations
 
 This is the first real local-engine milestone, not yet the complete automatic missed-call product.
 
-- Actual Android missed-call detection is **not connected yet**. The current test action creates a labelled test event only.
-- Official WhatsApp Business Platform integration is **not connected**. LeadKall does not send WhatsApp messages. The profile's WhatsApp action only opens an external chat link for the user.
+- Android call-log capture is optional and depends on the device/installer allowing `READ_CALL_LOG`. This is a restricted Android permission and Google Play only permits it for eligible core-use cases. Some Play-distributed installs or OEM devices may refuse it; test on each target device and confirm Play policy eligibility before publishing.
+- Android background execution is best-effort. Foreground call-log changes trigger prompt sync; WorkManager's periodic fallback runs no more frequently than Android's 15-minute minimum and may be delayed by battery restrictions.
+- Official WhatsApp Business Platform integration is **not connected**. LeadKall does not send WhatsApp messages automatically. The profile's WhatsApp action opens an external chat for a human-initiated message.
+- SMS sending is not implemented. A missed call alone is not WhatsApp opt-in or permission for promotional SMS; business-initiated WhatsApp/SMS contact must use the applicable consent, template and TRAI/DLT requirements.
 - No backend API, API base URL, access token, service credential or server listener is included in this build. The app has no INTERNET permission.
 - Notification permission must be granted on Android 13 or later for reminder notifications to appear. Pending tasks remain visible in the app if notifications are denied.
 - Automation settings currently use a default two-hour missed-call follow-up delay. A business settings screen is still required.
